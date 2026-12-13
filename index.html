@@ -202,14 +202,6 @@
       margin-bottom: 12px;
       display: none;
     }
-    .invoice-box {
-      background: var(--soft);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 10px;
-      margin-bottom: 10px;
-      font-size: 0.84rem;
-    }
     .file-upload-group {
       background: var(--soft);
       border: 1px solid var(--border);
@@ -399,11 +391,6 @@
     <!-- ستون دوم: فاکتور پخش + ایستگاه ویرایش زنده -->
     <section class="card">
       <h2><span class="badge">گام ۲</span> تطبیق با فاکتور پخش و ایستگاه ویرایش زنده</h2>
-
-      <div class="invoice-box">
-        <strong>ردیف‌های فاکتور پخش محموله:</strong>
-        <div id="invoiceRowsList" style="margin-top:6px;font-size:0.82rem;"></div>
-      </div>
 
       <div class="file-upload-group">
         <div class="file-upload-item">
@@ -775,7 +762,6 @@
 
         INVOICE_ROWS.length = 0;
         INVOICE_ROWS.push(...extracted);
-        renderInvoiceList();
         setStatus(`OCR اولیه انجام شد و ${extracted.length} ردیف استخراج شد؛ پیش از ثبت نهایی، مقادیر را در فرم بررسی کنید.`);
       } catch (err) {
         setStatus("خطا در پردازش OCR عکس فاکتور؛ در صورت نیاز از فایل اکسل فاکتور استفاده کنید.");
@@ -830,16 +816,6 @@
       }
       const checkDigit = (10 - (sum % 10)) % 10;
       return checkDigit === Number(clean[12]);
-    }
-
-    function renderInvoiceList() {
-      const container = document.getElementById("invoiceRowsList");
-      container.innerHTML = INVOICE_ROWS.map((r) => `
-        <div style="padding:4px 6px;border-bottom:1px dashed #cbd5e1;display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;">
-          <span>ردیف ${r.id}: <strong>${r.rawTitle}</strong></span>
-          <span>تعداد: ${r.qty} | قیمت: ${r.price.toLocaleString("fa-IR")} ت | تخفیف: ${r.discount}٪</span>
-        </div>
-      `).join("");
     }
 
     // ۱. آپلود مستقل قالب اکسل سامانه حسابداری (فقط سرستون‌ها)
@@ -917,8 +893,7 @@
 
         INVOICE_ROWS.length = 0;
         INVOICE_ROWS.push(...importedRows);
-        renderInvoiceList();
-        setStatus(`تعداد ${importedRows.length} ردیف از فایل فاکتور «${file.name}» وارد لیست شد.`);
+        setStatus(`تعداد ${importedRows.length} ردیف از فایل فاکتور «${file.name}» برای تطبیق بارگذاری شد.`);
       } catch (err) {
         setStatus("خطا در خواندن فایل اکسل فاکتور؛ مطمئن شوید فایل سالم است.");
       }
@@ -1294,7 +1269,6 @@
       setStatus("دوربین متوقف شد.");
     });
 
-    renderInvoiceList();
     applySavedCustomTemplate(true);
     updatePreview();
     loadExcelSourceInBackground();
