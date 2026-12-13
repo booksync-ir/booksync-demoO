@@ -479,13 +479,9 @@
           <label for="price">قیمت پشت جلد (تومان)</label>
           <input type="number" id="price" min="0" step="1000" value="0" />
         </div>
-        <div>
+        <div class="full">
           <label for="qty">تعداد در فاکتور</label>
           <input type="number" id="qty" min="0" value="1" />
-        </div>
-        <div>
-          <label for="discount">درصد تخفیف خرید (٪)</label>
-          <input type="number" id="discount" min="0" max="100" value="0" />
         </div>
         <div class="full row" style="margin-top:4px;">
           <button type="submit" class="btn btn-primary" id="saveRowBtn">ذخیره تغییرات ردیف و تأیید</button>
@@ -1011,7 +1007,6 @@
       document.getElementById("edition").value = r.edition || "";
       document.getElementById("price").value = r.price ?? 0;
       document.getElementById("qty").value = r.qty ?? 0;
-      document.getElementById("discount").value = r.discount ?? 0;
       document.getElementById("title").focus();
       setStatus(`ردیف ${index + 1} («${r.title || "بدون عنوان"}») برای ویرایش در فرم بالا قرار گرفت.`);
     }
@@ -1157,7 +1152,7 @@
       if (h.includes("ناشر") || h.includes("publisher")) return item.publisher || "";
       if (h.includes("چاپ") || h.includes("edition")) return item.edition || "";
       if (h.includes("قطع") || h.includes("جلد") || lower.includes("size")) return item.cut || "";
-      if (h.includes("تعداد") || lower.includes("qty") || lower.includes("quantity")) return item.qty;
+      if (h.includes("تعداد") || h.includes("qty") || lower.includes("quantity")) return item.qty;
       if (h.includes("خالص") || h.includes("تمام") || lower.includes("net")) return netPrice;
       if (h.includes("قیمت") || h.includes("فی") || lower.includes("price")) return item.price;
       if (h.includes("تخفیف") || lower.includes("discount")) return item.discount;
@@ -1307,6 +1302,9 @@
 
     document.getElementById("bookForm").addEventListener("submit", (e) => {
       e.preventDefault();
+      const prevDiscount = (activeEditIndex !== null && rowsList[activeEditIndex])
+        ? Number(rowsList[activeEditIndex].discount || 0)
+        : 0;
       const updatedItem = {
         isbn: document.getElementById("isbn").value.trim(),
         cut: document.getElementById("cut").value.trim(),
@@ -1316,7 +1314,7 @@
         edition: document.getElementById("edition").value.trim(),
         price: Number(document.getElementById("price").value || 0),
         qty: Number(document.getElementById("qty").value || 0),
-        discount: Number(document.getElementById("discount").value || 0),
+        discount: prevDiscount,
         verified: true,
         fromOcr: false
       };
@@ -1338,7 +1336,6 @@
       document.getElementById("bookForm").reset();
       document.getElementById("price").value = 0;
       document.getElementById("qty").value = 1;
-      document.getElementById("discount").value = 0;
       multiPrintAlert.style.display = "none";
     });
 
