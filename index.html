@@ -6,6 +6,7 @@
   <title>بوک‌سینک (BookSync) — دستیار هوشمند انبارداری و ثبت فاکتور کتاب‌فروشی</title>
   <script src="https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
   <style>
     :root {
       --bg: #f4f6f9;
@@ -381,9 +382,14 @@
         <div id="invoiceRowsList" style="margin-top:6px;font-size:0.82rem;"></div>
       </div>
 
-      <div class="row" style="margin-bottom:12px;">
-        <label for="invoiceExcelInput" style="margin:0;">وارد کردن فایل اکسل الگو / فاکتور سامانه حسابداری:</label>
+      <div class="row" style="margin-bottom:8px;">
+        <label for="invoiceExcelInput" style="margin:0;">وارد کردن فایل اکسل الگو / فاکتور:</label>
         <input type="file" id="invoiceExcelInput" accept=".xlsx,.xls,.csv" style="width:auto;max-width:100%;" />
+      </div>
+
+      <div class="row" style="margin-bottom:12px;">
+        <label for="invoiceImageInput" style="margin:0;">خواندن عکس فاکتور (OCR اولیه):</label>
+        <input type="file" id="invoiceImageInput" accept="image/*" style="width:auto;max-width:100%;" />
       </div>
 
       <div id="multiPrintAlert" class="multi-print-alert"></div>
@@ -479,6 +485,7 @@
         <button type="button" class="btn btn-primary" id="backToMainBtn">بازگشت به صفحه اصلی</button>
       </div>
       <p class="pricing-sub">
+        قیمت‌گذاری مبتنی بر ارزش‌آفرینی (Value-Based) با بازگشت سرمایه سریع برای مدیر فروشگاه — پلن موردنظر را انتخاب کنید.
       </p>
 
       <div class="pricing-grid">
@@ -679,6 +686,73 @@
         .replace(/\s+/g, " ")
         .trim();
     }
+
+    function parseOcrTextToRows(text) {
+      const lines = String(text || "")
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter((l) => l.length >= 3);
+
+      const parsed = [];
+      lines.forEach((line, idx) => {
+        const nums = (line.match(/\d+/g) || []).map(Number).filter((n) => Number.isFinite(n));
+        const cleanTitle = line
+          .replace(/[0-9۰-۹٪%]/g, " ")
+          .replace(/[:：|،,.\-–—]+/g, " ")
+          .replace(/\s+/g, " ")
+          .trim();
+
+        if (!cleanTitle || cleanTitle.length < 2) return;
+
+        let qty = 1;
+        let price = 0;
+        let discount = 0;
+
+        if (nums.length >= 1 && nums[0] > 0 && nums[0] <= 1000) qty = nums[0];
+        if (nums.length >= 2 && nums[1] >= 1000) price = nums[1];
+        if (nums.length >= 3 && nums[2] >= 0 && nums[2] <= 100) discount = nums[2];
+
+        parsed.push({
+          id: idx + 1,
+          rawTitle: cleanTitle,
+          qty,
+          price,
+          discount
+        });
+      });
+
+      return parsed;
+    }
+
+    document.getElementById("invoiceImageInput").addEventListener("change", async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+
+      if (!window.Tesseract) {
+        setStatus("ابزار OCR در دسترس نیست؛ از فایل اکسل یا ورود دستی استفاده کنید.");
+        return;
+      }
+
+      try {
+        setStatus("در حال خواندن متن عکس فاکتور با OCR...");
+        const worker = await window.Tesseract.createWorker("fas+eng");
+        const { data } = await worker.recognize(file);
+        await worker.terminate();
+
+        const extracted = parseOcrTextToRows(data && data.text ? data.text : "");
+        if (extracted.length === 0) {
+          setStatus("در عکس فاکتور ردیف متنی واضحی تشخیص داده نشد؛ لطفاً عکس واضح‌تری بگیرید یا ردیف‌ها را از اکسل/فرم وارد کنید.");
+          return;
+        }
+
+        INVOICE_ROWS.length = 0;
+        INVOICE_ROWS.push(...extracted);
+        renderInvoiceList();
+        setStatus(`OCR اولیه انجام شد و ${extracted.length} ردیف استخراج شد؛ پیش از ثبت نهایی، مقادیر را در فرم بررسی کنید.`);
+      } catch (err) {
+        setStatus("خطا در پردازش OCR عکس فاکتور؛ در صورت نیاز از فایل اکسل فاکتور استفاده کنید.");
+      }
+    });
 
     function getBookTitleFromRow(normRow) {
       const candidates = [
