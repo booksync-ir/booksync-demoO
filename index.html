@@ -6,7 +6,6 @@
   <title>بوک‌سینک (BookSync) — دستیار هوشمند انبارداری و ثبت فاکتور کتاب‌فروشی</title>
   <script src="https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
   <style>
     :root {
       --bg: #f4f6f9;
@@ -442,9 +441,18 @@
           <label for="invoiceExcelInput" style="margin:0;font-weight:600;color:var(--text);">۲. فایل اکسل فاکتور پخش (ردیف‌ها، تعداد و تخفیف):</label>
           <input type="file" id="invoiceExcelInput" accept=".xlsx,.xls,.csv" style="width:auto;max-width:100%;" />
         </div>
-        <div class="file-upload-item">
-          <label for="invoiceImageInput" style="margin:0;font-weight:600;color:var(--text);">۳. خواندن عکس فاکتور (OCR اولیه):</label>
-          <input type="file" id="invoiceImageInput" accept="image/*" style="width:auto;max-width:100%;" />
+        <div class="file-upload-item" style="flex-direction:column;align-items:stretch;gap:6px;">
+          <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px;">
+            <label for="invoiceImageInput" style="margin:0;font-weight:600;color:var(--text);">۳. خواندن عکس فاکتور با هوش مصنوعی چندوجهی:</label>
+            <input type="file" id="invoiceImageInput" accept="image/*" style="width:auto;max-width:100%;" />
+          </div>
+          <input
+            type="text"
+            id="multimodalEndpointInput"
+            value="https://booksync-invoice-parser.fffatemeh-aaahmadi.workers.dev"
+            placeholder="آدرس API پردازش تصویر فاکتور"
+            style="font-size:0.78rem;padding:6px 8px;direction:ltr;text-align:left;"
+          />
         </div>
       </div>
 
@@ -623,6 +631,8 @@
   <script>
     const EXCEL_SOURCE_URL = "./books.xlsx";
     const TEMPLATE_STORAGE_KEY = "booksync_custom_template_v1";
+    const DEFAULT_WORKER_URL = "https://booksync-invoice-parser.fffatemeh-aaahmadi.workers.dev";
+    const MULTIMODAL_ENDPOINT_KEY = "booksync_multimodal_endpoint_v1";
 
     let BOOKS_DB = {
       "9786009614196": {
@@ -717,6 +727,22 @@
     const mainWorkspaceView = document.getElementById("mainWorkspaceView");
     const subscriptionPageView = document.getElementById("subscriptionPageView");
     const mainHeaderControls = document.getElementById("mainHeaderControls");
+    const endpointInputEl = document.getElementById("multimodalEndpointInput");
+
+    if (endpointInputEl) {
+      try {
+        const savedEndpoint = localStorage.getItem(MULTIMODAL_ENDPOINT_KEY);
+        endpointInputEl.value = savedEndpoint || DEFAULT_WORKER_URL;
+      } catch (e) {
+        endpointInputEl.value = DEFAULT_WORKER_URL;
+      }
+
+      endpointInputEl.addEventListener("change", () => {
+        try {
+          localStorage.setItem(MULTIMODAL_ENDPOINT_KEY, endpointInputEl.value.trim());
+        } catch (e) {}
+      });
+    }
 
     function showSubscriptionPage() {
       mainWorkspaceView.style.display = "none";
@@ -777,78 +803,89 @@
       if (!Number.isFinite(row.price) || row.price <= 0) {
         issues.push("قیمت خوانده نشده");
       }
-      if (row.fromOcr && (!row.price || row.price <= 0 || String(row.title || "").trim().length < 3)) {
-        issues.push("نیاز به بررسی OCR");
-      }
       return issues.join("، ");
     }
 
-    function parseOcrTextToRows(text) {
-      const lines = String(text || "")
-        .split(/\r?\n/)
-        .map((l) => l.trim())
-        .filter((l) => l.length >= 2);
-
-      const parsed = [];
-      lines.forEach((line) => {
-        const nums = (line.match(/\d+/g) || []).map(Number).filter((n) => Number.isFinite(n));
-        const cleanTitle = line
-          .replace(/[0-9۰-۹٪%]/g, " ")
-          .replace(/[:：|،,.\-–—]+/g, " ")
-          .replace(/\s+/g, " ")
-          .trim();
-
-        const qty = (nums.length >= 1 && nums[0] > 0 && nums[0] <= 1000) ? nums[0] : 0;
-        const price = (nums.length >= 2 && nums[1] >= 1000) ? nums[1] : 0;
-        const discount = (nums.length >= 3 && nums[2] >= 0 && nums[2] <= 100) ? nums[2] : 0;
-
-        if (!cleanTitle && qty === 0 && price === 0) return;
-
-        parsed.push({
-          isbn: "",
-          cut: "",
-          title: cleanTitle || line,
-          author: "",
-          publisher: "",
-          edition: "",
-          price,
-          qty,
-          discount,
-          verified: false,
-          fromOcr: true
-        });
+    function fileToBase64DataUrl(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
       });
+    }
 
-      return parsed;
+    function normalizeMultimodalItems(payload) {
+      const rawItems = Array.isArray(payload)
+        ? payload
+        : (Array.isArray(payload?.items) ? payload.items : []);
+
+      return rawItems
+        .map((item) => {
+          const title = String(item?.title ?? item?.عنوان_کتاب ?? item?.عنوان ?? "").trim();
+          const qty = Number(String(item?.qty ?? item?.تعداد ?? 0).replace(/[^0-9.]/g, ""));
+          const price = Number(String(item?.price ?? item?.قیمت ?? item?.پشت_جلد ?? 0).replace(/[^0-9.]/g, ""));
+          const discount = Number(String(item?.discount ?? item?.تخفیف ?? item?.درصد_تخفیف ?? 0).replace(/[^0-9.]/g, ""));
+
+          if (!title && !qty && !price) return null;
+
+          return {
+            isbn: "",
+            cut: "",
+            title,
+            author: "",
+            publisher: "",
+            edition: "",
+            price: Number.isFinite(price) && price >= 0 ? price : 0,
+            qty: Number.isFinite(qty) && qty >= 0 ? qty : 0,
+            discount: Number.isFinite(discount) && discount >= 0 ? discount : 0,
+            verified: false,
+            fromOcr: true
+          };
+        })
+        .filter(Boolean);
     }
 
     document.getElementById("invoiceImageInput").addEventListener("change", async (e) => {
       const file = e.target.files && e.target.files[0];
       if (!file) return;
 
-      if (!window.Tesseract) {
-        setStatus("ابزار OCR در دسترس نیست؛ از فایل اکسل یا افزودن ردیف استفاده کنید.");
-        return;
-      }
+      const endpoint = (endpointInputEl ? endpointInputEl.value.trim() : "") || DEFAULT_WORKER_URL;
 
       try {
-        setStatus("در حال خواندن عکس فاکتور با OCR...");
-        const worker = await window.Tesseract.createWorker("fas+eng");
-        const { data } = await worker.recognize(file);
-        await worker.terminate();
+        setStatus("در حال ارسال تصویر فاکتور به هوش مصنوعی چندوجهی و استخراج ردیف‌ها...");
+        const imageDataUrl = await fileToBase64DataUrl(file);
 
-        const extracted = parseOcrTextToRows(data && data.text ? data.text : "");
-        if (extracted.length === 0) {
-          setStatus("در عکس فاکتور ردیف متنی واضحی تشخیص داده نشد؛ ردیف‌ها را از اکسل یا فرم وارد کنید.");
+        const response = await fetch(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            image: imageDataUrl,
+            mimeType: file.type || "image/jpeg",
+            fields: ["title", "qty", "price", "discount"],
+            language: "fa"
+          })
+        });
+
+        if (!response.ok) {
+          const errBody = await response.text();
+          throw new Error(`HTTP ${response.status}: ${errBody}`);
+        }
+
+        const data = await response.json();
+        const parsedRows = normalizeMultimodalItems(data);
+
+        if (parsedRows.length === 0) {
+          setStatus("مدل پاسخ داد اما ردیف معتبری از تصویر فاکتور استخراج نشد؛ ردیف را دستی یا از اکسل وارد کنید.");
           return;
         }
 
-        rowsList = extracted;
+        rowsList = parsedRows;
         activeEditIndex = null;
         renderTable();
-        setStatus(`فاکتور تصویری خوانده شد (${extracted.length} ردیف). ردیف‌های مشکوک زرد هستند؛ شابک را اسکن کنید یا روی ردیف بزنید تا ویرایش شود.`);
+        setStatus(`${parsedRows.length} ردیف از عکس فاکتور با هوش مصنوعی استخراج شد. ردیف‌های ناقص زرد هستند؛ شابک را اسکن کنید یا روی ردیف بزنید تا ویرایش شود.`);
       } catch (err) {
-        setStatus("خطا در پردازش OCR عکس فاکتور؛ در صورت نیاز از فایل اکسل فاکتور استفاده کنید.");
+        setStatus(`خطا در ارتباط با سرویس پردازش تصویر فاکتور: ${err.message || err}`);
       }
     });
 
@@ -938,7 +975,7 @@
       }
     });
 
-    // ۲. آپلود مستقل فایل اکسل فاکتور پخش -> پر کردن مستقیم جدول با اطلاعات فاکتور و جای خالی برای شابک/مشخصات
+    // ۲. آپلود مستقل فایل اکسل فاکتور پخش
     document.getElementById("invoiceExcelInput").addEventListener("change", async (e) => {
       const file = e.target.files && e.target.files[0];
       if (!file || !window.XLSX) return;
@@ -1152,7 +1189,7 @@
       if (h.includes("ناشر") || h.includes("publisher")) return item.publisher || "";
       if (h.includes("چاپ") || h.includes("edition")) return item.edition || "";
       if (h.includes("قطع") || h.includes("جلد") || lower.includes("size")) return item.cut || "";
-      if (h.includes("تعداد") || h.includes("qty") || lower.includes("quantity")) return item.qty;
+      if (h.includes("تعداد") || lower.includes("qty") || lower.includes("quantity")) return item.qty;
       if (h.includes("خالص") || h.includes("تمام") || lower.includes("net")) return netPrice;
       if (h.includes("قیمت") || h.includes("فی") || lower.includes("price")) return item.price;
       if (h.includes("تخفیف") || lower.includes("discount")) return item.discount;
