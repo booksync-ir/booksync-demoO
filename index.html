@@ -852,12 +852,14 @@
           return;
         }
 
-        rowsList = parsedRows;
+        rowsList = [...rowsList, ...parsedRows];
         activeEditIndex = null;
         renderTable();
-        setStatus(`${parsedRows.length} ردیف از فاکتور استخراج شد. ردیف‌های ناقص زرد هستند؛ شابک را اسکن کنید یا روی ردیف بزنید تا ویرایش شود.`);
+        setStatus(`${parsedRows.length} ردیف جدید از فاکتور به لیست اضافه شد (جمع کل: ${rowsList.length} ردیف). ردیف‌های ناقص زرد هستند.`);
       } catch (err) {
         setStatus(`خطا در ارتباط با سرویس پردازش فاکتور: ${err.message || err}`);
+      } finally {
+        e.target.value = "";
       }
     });
 
@@ -947,7 +949,7 @@
       }
     });
 
-    // ۲. آپلود مستقل فایل اکسل فاکتور پخش
+    // ۲. آپلود مستقل فایل اکسل فاکتور پخش -> افزودن ردیف‌ها به انتهای لیست بدون حذف قبلی‌ها
     document.getElementById("invoiceExcelInput").addEventListener("change", async (e) => {
       const file = e.target.files && e.target.files[0];
       if (!file || !window.XLSX) return;
@@ -995,12 +997,14 @@
           return;
         }
 
-        rowsList = importedRows;
+        rowsList = [...rowsList, ...importedRows];
         activeEditIndex = null;
         renderTable();
-        setStatus(`فاکتور «${file.name}» با ${importedRows.length} ردیف وارد شد. شابک را اسکن کنید تا مشخصات کتاب تکمیل شود؛ ردیف‌های مشکوک زرد رنگ هستند.`);
+        setStatus(`${importedRows.length} ردیف از فاکتور «${file.name}» به انتهای لیست اضافه شد (جمع کل: ${rowsList.length} ردیف).`);
       } catch (err) {
         setStatus("خطا در خواندن فایل اکسل فاکتور؛ مطمئن شوید فایل سالم است.");
+      } finally {
+        e.target.value = "";
       }
     });
 
