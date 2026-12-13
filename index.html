@@ -442,8 +442,8 @@
           <input type="file" id="invoiceExcelInput" accept=".xlsx,.xls,.csv" style="width:auto;max-width:100%;" />
         </div>
         <div class="file-upload-item">
-          <label for="invoiceImageInput" style="margin:0;font-weight:600;color:var(--text);">۳. خواندن عکس فاکتور:</label>
-          <input type="file" id="invoiceImageInput" accept="image/*" style="width:auto;max-width:100%;" />
+          <label for="invoiceImageInput" style="margin:0;font-weight:600;color:var(--text);">۳. خواندن عکس یا PDF فاکتور:</label>
+          <input type="file" id="invoiceImageInput" accept="image/*,.pdf,application/pdf" style="width:auto;max-width:100%;" />
         </div>
       </div>
 
@@ -520,7 +520,7 @@
           </thead>
           <tbody id="itemsBody">
             <tr>
-              <td colspan="10" style="text-align:center;color:#64748b;">هنوز فاکتوری وارد نشده است. فایل اکسل یا عکس فاکتور را در گام ۲ انتخاب کنید.</td>
+              <td colspan="10" style="text-align:center;color:#64748b;">هنوز فاکتوری وارد نشده است. فایل اکسل، عکس یا PDF فاکتور را در گام ۲ انتخاب کنید.</td>
             </tr>
           </tbody>
         </table>
@@ -825,7 +825,7 @@
       if (!file) return;
 
       try {
-        setStatus("در حال پردازش تصویر فاکتور و استخراج ردیف‌ها...");
+        setStatus("در حال پردازش فایل فاکتور و استخراج ردیف‌ها...");
         const imageDataUrl = await fileToBase64DataUrl(file);
 
         const response = await fetch(DEFAULT_WORKER_URL, {
@@ -848,16 +848,16 @@
         const parsedRows = normalizeMultimodalItems(data);
 
         if (parsedRows.length === 0) {
-          setStatus("پاسخی دریافت شد اما ردیف معتبری از تصویر فاکتور استخراج نشد؛ ردیف را دستی یا از اکسل وارد کنید.");
+          setStatus("پاسخی دریافت شد اما ردیف معتبری از فایل فاکتور استخراج نشد؛ ردیف را دستی یا از اکسل وارد کنید.");
           return;
         }
 
         rowsList = parsedRows;
         activeEditIndex = null;
         renderTable();
-        setStatus(`${parsedRows.length} ردیف از عکس فاکتور استخراج شد. ردیف‌های ناقص زرد هستند؛ شابک را اسکن کنید یا روی ردیف بزنید تا ویرایش شود.`);
+        setStatus(`${parsedRows.length} ردیف از فاکتور استخراج شد. ردیف‌های ناقص زرد هستند؛ شابک را اسکن کنید یا روی ردیف بزنید تا ویرایش شود.`);
       } catch (err) {
-        setStatus(`خطا در ارتباط با سرویس پردازش تصویر فاکتور: ${err.message || err}`);
+        setStatus(`خطا در ارتباط با سرویس پردازش فاکتور: ${err.message || err}`);
       }
     });
 
@@ -1222,7 +1222,7 @@
     function renderTable() {
       itemCountEl.textContent = rowsList.length;
       if (rowsList.length === 0) {
-        itemsBody.innerHTML = '<tr><td colspan="10" style="text-align:center;color:#64748b;">هنوز فاکتوری وارد نشده است. فایل اکسل یا عکس فاکتور را در گام ۲ انتخاب کنید.</td></tr>';
+        itemsBody.innerHTML = '<tr><td colspan="10" style="text-align:center;color:#64748b;">هنوز فاکتوری وارد نشده است. فایل اکسل، عکس یا PDF فاکتور را در گام ۲ انتخاب کنید.</td></tr>';
         updatePreview();
         return;
       }
