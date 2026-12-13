@@ -425,7 +425,7 @@
         <button class="btn" id="lookupBtn">فراخوانی</button>
       </div>
       <div class="status" id="statusMsg">
-        دوربین را روشن کنید، بارکد را افقی داخل کادر آبی قرار دهید و روی «ثبت عکس و خواندن بارکد» بزنید.
+        دوربین را روشن کنید، گوشی را حدود ۱۵ تا ۲۰ سانتی‌متر عقب‌تر نگه دارید و روی «ثبت عکس و خواندن بارکد» بزنید.
       </div>
     </section>
 
@@ -1033,7 +1033,6 @@
         });
 
       if (matches.length === 0) {
-        // اگر ردیف هم‌نام در فاکتور نبود، یک ردیف جدید با اطلاعات کتاب + شابک ایجاد می‌کنیم تا خالی نماند
         rowsList.push({
           isbn: cleanIsbn,
           cut: book.cut || "",
@@ -1380,25 +1379,42 @@
       }
     });
 
-    function buildCroppedCanvas(scale = 1) {
+    function buildCanvasFromVideo(mode = "crop", scale = 1.4, angleDeg = 0) {
       if (!videoEl.videoWidth || !videoEl.videoHeight) return null;
       const vw = videoEl.videoWidth;
       const vh = videoEl.videoHeight;
-      const cropW = Math.floor(vw * 0.82);
-      const cropH = Math.floor(vh * 0.42);
-      const sx = Math.floor((vw - cropW) / 2);
-      const sy = Math.floor((vh - cropH) / 2);
+
+      let sx = 0, sy = 0, sw = vw, sh = vh;
+      if (mode === "crop") {
+        sw = Math.floor(vw * 0.85);
+        sh = Math.floor(vh * 0.55);
+        sx = Math.floor((vw - sw) / 2);
+        sy = Math.floor((vh - sh) / 2);
+      }
+
+      const rot = ((angleDeg % 360) + 360) % 360;
+      const swapWH = rot === 90 || rot === 270;
+      const baseW = swapWH ? sh : sw;
+      const baseH = swapWH ? sw : sh;
 
       const canvas = document.createElement("canvas");
-      canvas.width = Math.floor(cropW * scale);
-      canvas.height = Math.floor(cropH * scale);
+      canvas.width = Math.max(1, Math.floor(baseW * scale));
+      canvas.height = Math.max(1, Math.floor(baseH * scale));
       const ctx = canvas.getContext("2d");
       ctx.imageSmoothingEnabled = true;
-      ctx.drawImage(videoEl, sx, sy, cropW, cropH, 0, 0, canvas.width, canvas.height);
+
+      ctx.save();
+      ctx.translate(canvas.width / 2, canvas.height / 2);
+      ctx.rotate((rot * Math.PI) / 180);
+      const drawW = Math.floor(sw * scale);
+      const drawH = Math.floor(sh * scale);
+      ctx.drawImage(videoEl, sx, sy, sw, sh, -drawW / 2, -drawH / 2, drawW, drawH);
+      ctx.restore();
+
       return canvas;
     }
 
-    async function decodeFromCanvas(canvas) {
+    async function decodeSingleCanvas(canvas) {
       if (!canvas) return null;
 
       if ("BarcodeDetector" in window) {
@@ -1421,6 +1437,30 @@
         } catch (e) {}
       }
 
+      return null;
+    }
+
+    async function decodeBarcodeSmart(highPrecision = false) {
+      const candidates = highPrecision
+        ? [
+            buildCanvasFromVideo("crop", 1.5, 0),
+            buildCanvasFromVideo("full", 1.2, 0),
+            buildCanvasFromVideo("crop", 1.4, 90),
+            buildCanvasFromVideo("crop", 1.4, 270),
+            buildCanvasFromVideo("full", 1.1, 90),
+            buildCanvasFromVideo("full", 1.1, 270)
+          ]
+        : [
+            buildCanvasFromVideo("crop", 1.1, 0),
+            buildCanvasFromVideo("full", 1.0, 0),
+            buildCanvasFromVideo("crop", 1.1, 90),
+            buildCanvasFromVideo("crop", 1.1, 270)
+          ];
+
+      for (const c of candidates) {
+        const raw = await decodeSingleCanvas(c);
+        if (raw) return raw;
+      }
       return null;
     }
 
@@ -1448,24 +1488,42 @@
           audio: false,
           video: {
             facingMode: { ideal: "environment" },
-            width: { ideal: 1280 },
-            height: { ideal: 720 }
+            width: { ideal: 1920 },
+            height: { ideal: 1080 }
           }
         };
         mediaStream = await navigator.mediaDevices.getUserMedia(constraints);
         videoEl.srcObject = mediaStream;
         await videoEl.play();
 
+        const track = mediaStream.getVideoTracks()[0];
+        if (track && track.getCapabilities) {
+          const caps = track.getCapabilities();
+          const advanced = [];
+          if (caps.focusMode && caps.focusMode.includes("continuous")) {
+            advanced.push({ focusMode: "continuous" });
+          }
+          if (caps.zoom) {
+            const targetZoom = Math.min(caps.zoom.max, Math.max(caps.zoom.min, 1.8));
+            advanced.push({ zoom: targetZoom });
+          }
+          if (advanced.length > 0) {
+            try {
+              await track.applyConstraints({ advanced });
+            } catch (e) {}
+          }
+        }
+
         scanGuide.style.display = "block";
         startBtn.disabled = true;
         captureBtn.disabled = false;
         stopBtn.disabled = false;
         isHandlingScan = false;
-        setStatus("دوربین روشن است؛ بارکد را افقی داخل کادر آبی بگیرید و دکمه «ثبت عکس و خواندن بارکد» را بزنید.");
+        setStatus("دوربین روشن است؛ گوشی را حدود ۱۵ تا ۲۰ سانتی‌متر عقب‌تر نگه دارید تا تصویر تار نشود.");
 
         liveScanTimer = setInterval(async () => {
           if (isHandlingScan || videoEl.readyState < 2) return;
-          const raw = await decodeFromCanvas(buildCroppedCanvas(1));
+          const raw = await decodeBarcodeSmart(false);
           if (raw && isValidIsbn13(raw)) {
             isHandlingScan = true;
             await stopCamera();
@@ -1484,9 +1542,9 @@
         return;
       }
       setStatus("در حال تحلیل عکس گرفته‌شده از بارکد...");
-      const raw = (await decodeFromCanvas(buildCroppedCanvas(1.4))) || (await decodeFromCanvas(buildCroppedCanvas(1)));
+      const raw = await decodeBarcodeSmart(true);
       if (!raw) {
-        setStatus("هیچ بارکدی در عکس تشخیص داده نشد؛ بارکد را صاف و پررنگ وسط کادر آبی بگیرید و دوباره دکمه را بزنید.");
+        setStatus("هیچ بارکدی در عکس تشخیص داده نشد؛ گوشی را ۱۵ سانتی‌متر عقب‌تر بگیرید تا فوکوس شود و دوباره دکمه را بزنید.");
         return;
       }
       if (!isValidIsbn13(raw)) {
