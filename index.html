@@ -210,6 +210,29 @@
       margin-bottom: 10px;
       font-size: 0.84rem;
     }
+    .file-upload-group {
+      background: var(--soft);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+      margin-bottom: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .file-upload-item {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+      padding-bottom: 6px;
+      border-bottom: 1px dashed var(--border);
+    }
+    .file-upload-item:last-child {
+      border-bottom: none;
+      padding-bottom: 0;
+    }
     pre {
       margin: 0;
       direction: ltr;
@@ -337,7 +360,7 @@
     <div class="row" id="mainHeaderControls" style="margin:0;">
       <label for="softwareSelect" style="color:#e2e8f0;margin:0;">سامانه حسابداری:</label>
       <select id="softwareSelect" style="width:auto;">
-        <option value="custom" id="customOption" disabled>قالب اکسل آپلودشده (ابتدا اکسل را وارد کنید)</option>
+        <option value="custom" id="customOption" disabled>قالب اکسل آپلودشده (ابتدا قالب را وارد کنید)</option>
         <option value="holoo" selected>هلو (Holoo)</option>
         <option value="sepidar">سپیدار (Sepidar)</option>
         <option value="radin">رادین (Radin)</option>
@@ -382,14 +405,19 @@
         <div id="invoiceRowsList" style="margin-top:6px;font-size:0.82rem;"></div>
       </div>
 
-      <div class="row" style="margin-bottom:8px;">
-        <label for="invoiceExcelInput" style="margin:0;">وارد کردن فایل اکسل الگو / فاکتور:</label>
-        <input type="file" id="invoiceExcelInput" accept=".xlsx,.xls,.csv" style="width:auto;max-width:100%;" />
-      </div>
-
-      <div class="row" style="margin-bottom:12px;">
-        <label for="invoiceImageInput" style="margin:0;">خواندن عکس فاکتور (OCR اولیه):</label>
-        <input type="file" id="invoiceImageInput" accept="image/*" style="width:auto;max-width:100%;" />
+      <div class="file-upload-group">
+        <div class="file-upload-item">
+          <label for="templateExcelInput" style="margin:0;font-weight:600;color:var(--text);">۱. قالب اکسل سامانه حسابداری (ستون‌های خروجی):</label>
+          <input type="file" id="templateExcelInput" accept=".xlsx,.xls,.csv" style="width:auto;max-width:100%;" />
+        </div>
+        <div class="file-upload-item">
+          <label for="invoiceExcelInput" style="margin:0;font-weight:600;color:var(--text);">۲. فایل اکسل فاکتور پخش (ردیف‌ها، تعداد و تخفیف):</label>
+          <input type="file" id="invoiceExcelInput" accept=".xlsx,.xls,.csv" style="width:auto;max-width:100%;" />
+        </div>
+        <div class="file-upload-item">
+          <label for="invoiceImageInput" style="margin:0;font-weight:600;color:var(--text);">۳. خواندن عکس فاکتور (OCR اولیه):</label>
+          <input type="file" id="invoiceImageInput" accept="image/*" style="width:auto;max-width:100%;" />
+        </div>
       </div>
 
       <div id="multiPrintAlert" class="multi-print-alert"></div>
@@ -814,6 +842,43 @@
       `).join("");
     }
 
+    // ۱. آپلود مستقل قالب اکسل سامانه حسابداری (فقط سرستون‌ها)
+    document.getElementById("templateExcelInput").addEventListener("change", async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file || !window.XLSX) return;
+
+      try {
+        const buf = await file.arrayBuffer();
+        const wb = XLSX.read(new Uint8Array(buf), { type: "array" });
+        const sheet = wb.Sheets[wb.SheetNames[0]];
+        const rawMatrix = XLSX.utils.sheet_to_json(sheet, { header: 1 });
+        const firstRow = (rawMatrix[0] || []).map((c) => normalizeHeader(c)).filter(Boolean);
+
+        if (firstRow.length === 0) {
+          setStatus("فایل قالب اکسل خالی است یا سرستون معتبری در سطر اول ندارد.");
+          return;
+        }
+
+        customTemplateHeaders = firstRow;
+        customTemplateFileName = file.name;
+        try {
+          localStorage.setItem(TEMPLATE_STORAGE_KEY, JSON.stringify({
+            headers: firstRow,
+            fileName: file.name
+          }));
+        } catch (err) {}
+
+        customOption.disabled = false;
+        customOption.textContent = `قالب اکسل آپلودشده (${file.name})`;
+        softwareSelect.value = "custom";
+        updatePreview();
+        setStatus(`قالب اکسل «${file.name}» با ستون‌های (${firstRow.join(" | ")}) ذخیره شد و خروجی طبق همین قالب ساخته می‌شود.`);
+      } catch (err) {
+        setStatus("خطا در خواندن فایل قالب اکسل؛ مطمئن شوید فایل سالم است.");
+      }
+    });
+
+    // ۲. آپلود مستقل فایل اکسل فاکتور پخش (فقط ردیف‌های فاکتور)
     document.getElementById("invoiceExcelInput").addEventListener("change", async (e) => {
       const file = e.target.files && e.target.files[0];
       if (!file || !window.XLSX) return;
@@ -822,26 +887,8 @@
         const buf = await file.arrayBuffer();
         const wb = XLSX.read(new Uint8Array(buf), { type: "array" });
         const sheet = wb.Sheets[wb.SheetNames[0]];
-
-        const rawMatrix = XLSX.utils.sheet_to_json(sheet, { header: 1 });
-        const firstRow = (rawMatrix[0] || []).map((c) => normalizeHeader(c)).filter(Boolean);
-
-        if (firstRow.length > 0) {
-          customTemplateHeaders = firstRow;
-          customTemplateFileName = file.name;
-          try {
-            localStorage.setItem(TEMPLATE_STORAGE_KEY, JSON.stringify({
-              headers: firstRow,
-              fileName: file.name
-            }));
-          } catch (err) {}
-          customOption.disabled = false;
-          customOption.textContent = `قالب اکسل آپلودشده (${file.name})`;
-          softwareSelect.value = "custom";
-          updatePreview();
-        }
-
         const rows = XLSX.utils.sheet_to_json(sheet);
+
         const importedRows = rows
           .map((row, idx) => {
             const normRow = {};
@@ -863,18 +910,17 @@
           })
           .filter(Boolean);
 
-        if (importedRows.length > 0) {
-          INVOICE_ROWS.length = 0;
-          INVOICE_ROWS.push(...importedRows);
-          renderInvoiceList();
-          setStatus(`قالب «${file.name}» ذخیره شد و ${importedRows.length} ردیف فاکتور وارد شد؛ خروجی طبق قالب شما ساخته می‌شود.`);
-        } else if (firstRow.length > 0) {
-          setStatus(`قالب خالی «${file.name}» (${firstRow.join(" | ")}) ذخیره شد و خروجی طبق قالب شما ساخته می‌شود.`);
-        } else {
-          setStatus("فایل اکسل خالی است و هیچ ستون یا ردیف معتبری در آن پیدا نشد.");
+        if (importedRows.length === 0) {
+          setStatus("فایل اکسل فاکتور خوانده شد، اما ردیف معتبری با ستون عنوان/نام کتاب پیدا نشد.");
+          return;
         }
+
+        INVOICE_ROWS.length = 0;
+        INVOICE_ROWS.push(...importedRows);
+        renderInvoiceList();
+        setStatus(`تعداد ${importedRows.length} ردیف از فایل فاکتور «${file.name}» وارد لیست شد.`);
       } catch (err) {
-        setStatus("خطا در خواندن فایل اکسل ورودی؛ مطمئن شوید فایل سالم است.");
+        setStatus("خطا در خواندن فایل اکسل فاکتور؛ مطمئن شوید فایل سالم است.");
       }
     });
 
