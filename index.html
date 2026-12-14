@@ -783,8 +783,11 @@
         issues.push("تخفیف نامعتبر");
       }
       if (row.fromOcr && !row.verified) {
+        const normTitle = normalizeFaText(titleClean);
         const hasWeirdChars = /[?؟_]{2,}|[^آ-یa-zA-Z0-9\s\u0600-\u06FF()\-–—«»"'،.:؛/٪%]/.test(titleClean);
-        if (row.aiSuspect || hasWeirdChars) {
+        const isSuspiciousMergedTitle = /کارباید|کار\s*پایه\s*تحصیلات|فاکتورهای\s*نرم|فاکهای/.test(normTitle);
+
+        if (row.aiSuspect || hasWeirdChars || isSuspiciousMergedTitle) {
           issues.push("احتمال خطای خواندن دست‌نویس/تصویر");
         }
       }
