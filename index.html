@@ -777,6 +777,9 @@
       if (!Number.isFinite(row.price) || row.price <= 0) {
         issues.push("قیمت خوانده نشده");
       }
+      if (row.fromOcr && !row.verified) {
+        issues.push("احتمال خطای دست‌نویس/تصویر — بررسی شود");
+      }
       return issues.join("، ");
     }
 
@@ -855,7 +858,7 @@
         rowsList = [...rowsList, ...parsedRows];
         activeEditIndex = null;
         renderTable();
-        setStatus(`${parsedRows.length} ردیف جدید از فاکتور به لیست اضافه شد (جمع کل: ${rowsList.length} ردیف). ردیف‌های ناقص زرد هستند.`);
+        setStatus(`${parsedRows.length} ردیف جدید از فاکتور به لیست اضافه شد (جمع کل: ${rowsList.length} ردیف). ردیف‌های استخراج‌شده از تصویر/PDF زرد هستند تا بررسی و تأیید شوند.`);
       } catch (err) {
         setStatus(`خطا در ارتباط با سرویس پردازش فاکتور: ${err.message || err}`);
       } finally {
